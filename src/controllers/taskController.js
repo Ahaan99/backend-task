@@ -2,19 +2,25 @@ const prisma = require('../db');
 
 const createTask = async (req, res) => {
   try {
-    const { title, description, dueDate, priority, projectId, assignedToId } = req.body;
+    const { title, description, dueDate, priority, assignedToId } = req.body;
+    const projectId = req.resolvedProjectId;
 
-    if (!title || !projectId) {
-      return res.status(400).json({ error: 'Title and Project ID are required.' });
+    if (!title || typeof title !== 'string' || !title.trim()) {
+      return res.status(400).json({ error: 'Title is required.' });
     }
 
     if (!dueDate) {
       return res.status(400).json({ error: 'Due date is required.' });
     }
 
-    // Verify project exists and user is ADMIN (roleMiddleware handles role validation)
+    const parsedDueDate = new Date(dueDate);
+    if (isNaN(parsedDueDate.getTime())) {
+      return res.status(400).json({ error: 'Invalid due date format.' });
+    }
+
+    // Verify project exists
     const project = await prisma.project.findUnique({
-      where: { id: parseInt(projectId) }
+      where: { id: projectId }
     });
 
     if (!project) {
@@ -23,33 +29,39 @@ const createTask = async (req, res) => {
 
     // Prepare assignment ID
     let finalAssignedToId = null;
-    if (assignedToId) {
+    if (assignedToId !== undefined && assignedToId !== null) {
       const parsedAssigneeId = parseInt(assignedToId);
-      if (!isNaN(parsedAssigneeId)) {
-        // Validate assignee is a member of the project
-        const member = await prisma.projectMember.findUnique({
-          where: {
-            projectId_userId: {
-              projectId: parseInt(projectId),
-              userId: parsedAssigneeId
-            }
-          }
-        });
-        if (!member) {
-          return res.status(400).json({ error: 'Assignee is not a member of this project.' });
-        }
-        finalAssignedToId = parsedAssigneeId;
+      if (isNaN(parsedAssigneeId)) {
+        return res.status(400).json({ error: 'Invalid assignee ID.' });
       }
+      const member = await prisma.projectMember.findUnique({
+        where: {
+          projectId_userId: {
+            projectId,
+            userId: parsedAssigneeId
+          }
+        }
+      });
+      if (!member) {
+        return res.status(400).json({ error: 'Assignee is not a member of this project.' });
+      }
+      finalAssignedToId = parsedAssigneeId;
+    }
+
+    const validPriorities = ['LOW', 'MEDIUM', 'HIGH'];
+    const finalPriority = priority || 'MEDIUM';
+    if (!validPriorities.includes(finalPriority)) {
+      return res.status(400).json({ error: 'Invalid priority. Must be LOW, MEDIUM, or HIGH.' });
     }
 
     const task = await prisma.task.create({
       data: {
         title: title.trim(),
         description: description ? description.trim() : null,
-        dueDate: new Date(dueDate),
-        priority: priority || 'MEDIUM',
+        dueDate: parsedDueDate,
+        priority: finalPriority,
         status: 'TODO',
-        projectId: parseInt(projectId),
+        projectId,
         assignedToId: finalAssignedToId,
         creatorId: req.user.id
       },
@@ -99,51 +111,76 @@ const updateTask = async (req, res) => {
     let updateData = {};
 
     if (userRole === 'ADMIN') {
-      // Admins can update everything
-      if (title !== undefined) updateData.title = title.trim();
-      if (description !== undefined) updateData.description = description ? description.trim() : null;
-      if (dueDate !== undefined) updateData.dueDate = new Date(dueDate);
-      if (priority !== undefined) updateData.priority = priority;
-      if (status !== undefined) updateData.status = status;
+      if (title !== undefined) {
+        if (typeof title !== 'string' || !title.trim()) {
+          return res.status(400).json({ error: 'Title cannot be empty.' });
+        }
+        updateData.title = title.trim();
+      }
+      if (description !== undefined) {
+        updateData.description = description ? description.trim() : null;
+      }
+      if (dueDate !== undefined) {
+        const parsedDueDate = new Date(dueDate);
+        if (isNaN(parsedDueDate.getTime())) {
+          return res.status(400).json({ error: 'Invalid due date format.' });
+        }
+        updateData.dueDate = parsedDueDate;
+      }
+      if (priority !== undefined) {
+        const validPriorities = ['LOW', 'MEDIUM', 'HIGH'];
+        if (!validPriorities.includes(priority)) {
+          return res.status(400).json({ error: 'Invalid priority. Must be LOW, MEDIUM, or HIGH.' });
+        }
+        updateData.priority = priority;
+      }
+      if (status !== undefined) {
+        const validStatuses = ['TODO', 'IN_PROGRESS', 'DONE'];
+        if (!validStatuses.includes(status)) {
+          return res.status(400).json({ error: 'Invalid status. Must be TODO, IN_PROGRESS, or DONE.' });
+        }
+        updateData.status = status;
+      }
       
       if (assignedToId !== undefined) {
         if (assignedToId === null) {
           updateData.assignedToId = null;
         } else {
           const parsedAssigneeId = parseInt(assignedToId);
-          if (!isNaN(parsedAssigneeId)) {
-            // Verify membership
-            const member = await prisma.projectMember.findUnique({
-              where: {
-                projectId_userId: {
-                  projectId: task.projectId,
-                  userId: parsedAssigneeId
-                }
-              }
-            });
-            if (!member) {
-              return res.status(400).json({ error: 'Assignee is not a member of this project.' });
-            }
-            updateData.assignedToId = parsedAssigneeId;
+          if (isNaN(parsedAssigneeId)) {
+            return res.status(400).json({ error: 'Invalid assignee ID.' });
           }
+          const member = await prisma.projectMember.findUnique({
+            where: {
+              projectId_userId: {
+                projectId: task.projectId,
+                userId: parsedAssigneeId
+              }
+            }
+          });
+          if (!member) {
+            return res.status(400).json({ error: 'Assignee is not a member of this project.' });
+          }
+          updateData.assignedToId = parsedAssigneeId;
         }
       }
     } else {
-      // Members can only update the status of tasks ASSIGNED to them
       if (task.assignedToId !== req.user.id) {
         return res.status(403).json({ error: 'Access denied. Members can only update their own assigned tasks.' });
       }
 
-      // Ensure they only update status
+      if (title !== undefined || description !== undefined || dueDate !== undefined || priority !== undefined || assignedToId !== undefined) {
+        return res.status(403).json({ error: 'Permission denied. Members cannot modify task configurations.' });
+      }
+
       if (status !== undefined) {
+        const validStatuses = ['TODO', 'IN_PROGRESS', 'DONE'];
+        if (!validStatuses.includes(status)) {
+          return res.status(400).json({ error: 'Invalid status. Must be TODO, IN_PROGRESS, or DONE.' });
+        }
         updateData.status = status;
       } else {
         return res.status(400).json({ error: 'Members are only authorized to change task status.' });
-      }
-
-      // Check if they tried to update anything else
-      if (title || description || dueDate || priority || assignedToId) {
-        return res.status(403).json({ error: 'Permission denied. Members cannot modify task configurations.' });
       }
     }
 

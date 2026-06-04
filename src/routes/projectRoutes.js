@@ -4,7 +4,8 @@ const {
   getProjects,
   getProjectById,
   addMember,
-  removeMember
+  removeMember,
+  deleteProject
 } = require('../controllers/projectController');
 const authMiddleware = require('../middleware/authMiddleware');
 const { checkProjectRole } = require('../middleware/roleMiddleware');
@@ -16,6 +17,7 @@ router.use(authMiddleware);
 router.post('/', createProject);
 router.get('/', getProjects);
 router.get('/:id', getProjectById);
+router.delete('/:projectId', checkProjectRole(['ADMIN']), deleteProject);
 
 // Admin-only member management routes
 router.post('/:projectId/members', checkProjectRole(['ADMIN']), addMember);

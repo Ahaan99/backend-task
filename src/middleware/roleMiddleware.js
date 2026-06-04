@@ -1,25 +1,29 @@
 const prisma = require('../db');
 
+const resolveProjectId = async (req) => {
+  let projectId = req.params.projectId || req.body.projectId || req.query.projectId;
+
+  if (!projectId && req.params.id) {
+    if (req.baseUrl === '/api/tasks' || req.originalUrl.startsWith('/api/tasks/')) {
+      const task = await prisma.task.findUnique({
+        where: { id: parseInt(req.params.id) },
+        select: { projectId: true }
+      });
+      if (task) {
+        projectId = task.projectId;
+      }
+    } else if (req.baseUrl === '/api/projects' || req.originalUrl.startsWith('/api/projects/')) {
+      projectId = req.params.id;
+    }
+  }
+
+  return projectId;
+};
+
 const checkProjectRole = (requiredRoles = []) => {
   return async (req, res, next) => {
     try {
-      let projectId = req.params.projectId || req.body.projectId || req.query.projectId;
-      
-      // If we are modifying a project directly (e.g., PUT /api/projects/:id or DELETE /api/projects/:id)
-      if (!projectId && req.baseUrl.includes('/projects') && req.params.id) {
-        projectId = req.params.id;
-      }
-
-      // If we are accessing tasks directly (e.g. PUT /api/tasks/:id or DELETE /api/tasks/:id)
-      if (!projectId && req.baseUrl.includes('/tasks') && req.params.id) {
-        const task = await prisma.task.findUnique({
-          where: { id: parseInt(req.params.id) },
-          select: { projectId: true }
-        });
-        if (task) {
-          projectId = task.projectId;
-        }
-      }
+      const projectId = await resolveProjectId(req);
 
       if (!projectId) {
         return res.status(400).json({ error: 'Project ID could not be identified.' });

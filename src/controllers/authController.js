@@ -1,13 +1,26 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const validator = require('validator');
 const prisma = require('../db');
 
 const register = async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!name || !email || !password) {
-      return res.status(400).json({ error: 'Please provide name, email, and password.' });
+    if (!name || typeof name !== 'string' || !name.trim()) {
+      return res.status(400).json({ error: 'Please provide a valid name.' });
+    }
+
+    if (!email || typeof email !== 'string') {
+      return res.status(400).json({ error: 'Please provide a valid email.' });
+    }
+
+    if (!validator.isEmail(email.trim())) {
+      return res.status(400).json({ error: 'Invalid email format.' });
+    }
+
+    if (!password || typeof password !== 'string') {
+      return res.status(400).json({ error: 'Password is required.' });
     }
 
     if (password.length < 6) {
@@ -104,10 +117,9 @@ const register = async (req, res) => {
       return newUser;
     });
 
-    // Create token
     const token = jwt.sign(
       { id: user.id, email: user.email },
-      process.env.JWT_SECRET || 'team-task-manager-secret-key-2026-wow-very-premium',
+      process.env.JWT_SECRET,
       { expiresIn: '7d' }
     );
 
@@ -130,8 +142,12 @@ const login = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Please provide email and password.' });
+    if (!email || typeof email !== 'string') {
+      return res.status(400).json({ error: 'Please provide a valid email.' });
+    }
+
+    if (!password || typeof password !== 'string') {
+      return res.status(400).json({ error: 'Password is required.' });
     }
 
     const user = await prisma.user.findUnique({
@@ -149,7 +165,7 @@ const login = async (req, res) => {
 
     const token = jwt.sign(
       { id: user.id, email: user.email },
-      process.env.JWT_SECRET || 'team-task-manager-secret-key-2026-wow-very-premium',
+      process.env.JWT_SECRET,
       { expiresIn: '7d' }
     );
 

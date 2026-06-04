@@ -89,8 +89,7 @@ const getDashboardStats = async (req, res) => {
         priorityBreakdown[task.priority] = 1;
       }
 
-      // Overdue check: Not DONE and dueDate < now
-      const isOverdue = task.status !== 'DONE' && new Date(task.dueDate) < now;
+      const isOverdue = task.status !== 'DONE' && task.dueDate < now;
       if (isOverdue) {
         overdueTasks.push(task);
       }

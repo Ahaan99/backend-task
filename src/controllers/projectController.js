@@ -215,7 +215,6 @@ const removeMember = async (req, res) => {
       return res.status(404).json({ error: 'Member not found in this project.' });
     }
 
-    // Cannot remove the project creator/owner from project
     const project = await prisma.project.findUnique({
       where: { id: projectId }
     });
@@ -224,7 +223,18 @@ const removeMember = async (req, res) => {
       return res.status(400).json({ error: 'Cannot remove the project creator from the project.' });
     }
 
-    // Remove member
+    // Prevent removing the last ADMIN
+    const adminCount = await prisma.projectMember.count({
+      where: {
+        projectId,
+        role: 'ADMIN'
+      }
+    });
+
+    if (member.role === 'ADMIN' && adminCount <= 1) {
+      return res.status(400).json({ error: 'Cannot remove the last admin from the project.' });
+    }
+
     await prisma.projectMember.delete({
       where: {
         projectId_userId: {
@@ -252,10 +262,32 @@ const removeMember = async (req, res) => {
   }
 };
 
+const deleteProject = async (req, res) => {
+  try {
+    const projectId = req.resolvedProjectId;
+
+    const project = await prisma.project.findUnique({ where: { id: projectId } });
+    if (!project) {
+      return res.status(404).json({ error: 'Project not found.' });
+    }
+
+    if (project.creatorId !== req.user.id) {
+      return res.status(403).json({ error: 'Only the project creator can delete this project.' });
+    }
+
+    await prisma.project.delete({ where: { id: projectId } });
+    res.json({ message: 'Project deleted successfully.' });
+  } catch (error) {
+    console.error('Delete project error:', error);
+    res.status(500).json({ error: 'Internal server error deleting project.' });
+  }
+};
+
 module.exports = {
   createProject,
   getProjects,
   getProjectById,
   addMember,
-  removeMember
+  removeMember,
+  deleteProject
 };

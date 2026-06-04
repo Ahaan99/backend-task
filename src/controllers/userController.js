@@ -1,29 +1,32 @@
 const prisma = require('../db');
 
+const DEFAULT_SEARCH_LIMIT = 20;
+
 const searchUsers = async (req, res) => {
   try {
     const { q } = req.query;
-    if (!q) {
-      // Return first 20 users by default as a helper list
+
+    if (!q || !q.trim()) {
       const users = await prisma.user.findMany({
-        take: 20,
-        select: { id: true, name: true, email: true }
+        take: DEFAULT_SEARCH_LIMIT,
+        select: { id: true, name: true, email: true },
+        orderBy: { name: 'asc' }
       });
       return res.json(users);
     }
 
+    // Fetch broader set and filter case-insensitively in memory (SQLite limitation)
     const users = await prisma.user.findMany({
-      where: {
-        OR: [
-          { name: { contains: q } },
-          { email: { contains: q } }
-        ]
-      },
       select: { id: true, name: true, email: true },
-      take: 20
+      orderBy: { name: 'asc' }
     });
 
-    res.json(users);
+    const lowerQuery = q.toLowerCase().trim();
+    const filtered = users
+      .filter(u => u.name.toLowerCase().includes(lowerQuery) || u.email.toLowerCase().includes(lowerQuery))
+      .slice(0, DEFAULT_SEARCH_LIMIT);
+
+    res.json(filtered);
   } catch (error) {
     console.error('Search users error:', error);
     res.status(500).json({ error: 'Internal server error searching users.' });
